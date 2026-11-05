@@ -15,7 +15,6 @@ Built with Tauri 2 (Rust, WebView2), TypeScript, Vite and TipTap.
 
 ## Shortcuts
 - `Esc`: hide the note (bring it back with Show all in the tray)
-- `Ctrl+Shift+V`: paste with formatting (plain text by default)
 - Right-click: floating formatting toolbar
 
 ## Development
