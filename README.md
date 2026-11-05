@@ -32,4 +32,4 @@ The first run compiles for a few minutes. Run only one dev instance at a time (p
 npm run tauri build
 ```
 
-This produces `src-tauri\target\release\bundle\nsis\Sticky Notes_0.1.0_x64-setup.exe`, a per-user installer (no admin rights needed) with an uninstaller. The plain exe is `src-tauri\target\release\stickynotes.exe`. Start with Windows is only registered by release builds. Close the running app before rebuilding, or the exe can't be replaced.
+This produces `src-tauri\target\release\bundle\nsis\Sticky Notes_0.1.1_x64-setup.exe`, a per-user installer (no admin rights needed) with an uninstaller. The plain exe is `src-tauri\target\release\stickynotes.exe`. Start with Windows is only registered by release builds. Close the running app before rebuilding, or the exe can't be replaced.
