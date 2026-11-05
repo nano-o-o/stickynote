@@ -29,7 +29,8 @@ The first run compiles for a few minutes. Run only one dev instance at a time (p
 
 ## Build
 ```
-npm run tauri build -- --no-bundle
+npm run tauri build
 ```
 
-The exe is `src-tauri\target\release\stickynotes.exe`. Start with Windows is only registered by release builds.
+This produces `src-tauri	argeteleaseundle
+sis\Sticky Notes_0.1.0_x64-setup.exe`, a per-user installer (no admin rights needed) with an uninstaller. The plain exe is `src-tauri	argetelease\stickynotes.exe`. Start with Windows is only registered by release builds. Close the running app before rebuilding, or the exe can't be replaced.
