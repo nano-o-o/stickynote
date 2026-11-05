@@ -1,5 +1,6 @@
 import { Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
+import { TaskList, TaskItem } from "@tiptap/extension-list";
 import { TextStyle, FontFamily, FontSize } from "@tiptap/extension-text-style";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -30,7 +31,7 @@ const $ = <T extends HTMLElement>(i: string) => document.getElementById(i) as T;
 
 const editor = new Editor({
   element: document.getElementById("editor")!,
-  extensions: [StarterKit, TextStyle, FontFamily, FontSize],
+  extensions: [StarterKit, TextStyle, FontFamily, FontSize, TaskList, TaskItem.configure({ nested: true })],
   content: note.html,
   autofocus: "end",
   onUpdate: ({ editor }) => {
