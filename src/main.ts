@@ -33,6 +33,8 @@ new Editor({
   },
 });
 
+document.addEventListener("keydown", (e) => e.key === "Escape" && win.hide());
+
 win.onMoved(saveBounds);
 win.onResized(saveBounds);
 saveBounds(); // writes the file for a brand-new note

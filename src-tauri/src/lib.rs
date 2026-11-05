@@ -1,5 +1,18 @@
 use std::{fs, path::PathBuf};
-use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder};
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::TrayIconBuilder,
+    AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+};
+
+fn new_note(app: &AppHandle) {
+    let id = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis()
+        .to_string();
+    open_note(app, &id, None);
+}
 
 fn notes_dir(app: &AppHandle) -> PathBuf {
     app.path().app_data_dir().expect("no app data dir").join("notes")
@@ -33,14 +46,16 @@ fn save_note(app: AppHandle, id: String, json: String) -> Result<(), String> {
 }
 
 fn open_note(app: &AppHandle, id: &str, bounds: Option<(i32, i32, u32, u32)>) {
-    let win = WebviewWindowBuilder::new(app, format!("note-{id}"), WebviewUrl::App(format!("index.html?id={id}").into()))
+    let mut b = WebviewWindowBuilder::new(app, format!("note-{id}"), WebviewUrl::App(format!("index.html?id={id}").into()))
         .title("Sticky note")
         .decorations(false)
         .transparent(true)
         .inner_size(300.0, 300.0)
-        .min_inner_size(160.0, 120.0)
-        .build()
-        .expect("failed to open note window");
+        .min_inner_size(160.0, 120.0);
+    if bounds.is_none() {
+        b = b.center();
+    }
+    let win = b.build().expect("failed to open note window");
     if let Some((x, y, w, h)) = bounds {
         let _ = win.set_size(PhysicalSize::new(w, h));
         let _ = win.set_position(PhysicalPosition::new(x, y));
@@ -50,6 +65,14 @@ fn open_note(app: &AppHandle, id: &str, bounds: Option<(i32, i32, u32, u32)>) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
+        // Notes are never destroyed by Alt+F4; they hide, and the tray's Show all brings them back.
+        .on_window_event(|w, e| {
+            if let WindowEvent::CloseRequested { api, .. } = e {
+                api.prevent_close();
+                let _ = w.hide();
+            }
+        })
         .invoke_handler(tauri::generate_handler![load_note, save_note])
         .setup(|app| {
             let h = app.handle();
@@ -74,12 +97,38 @@ pub fn run() {
                 }
             }
             if opened == 0 {
-                let id = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_millis()
-                    .to_string();
-                open_note(h, &id, None);
+                new_note(h);
+            }
+
+            let items = [
+                &MenuItem::with_id(app, "new", "New note", true, None::<&str>)?,
+                &MenuItem::with_id(app, "show", "Show all", true, None::<&str>)?,
+                &MenuItem::with_id(app, "settings", "Settings", false, None::<&str>)?, // enabled in slice 6
+                &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
+            ];
+            let menu = Menu::with_items(app, &[items[0], items[1], items[2], items[3]])?;
+            TrayIconBuilder::new()
+                .icon(app.default_window_icon().unwrap().clone())
+                .tooltip("Sticky Notes")
+                .menu(&menu)
+                .on_menu_event(|app, e| match e.id.as_ref() {
+                    "new" => new_note(app),
+                    "show" => {
+                        for (_, w) in app.webview_windows() {
+                            let _ = w.show();
+                            let _ = w.unminimize();
+                        }
+                    }
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .build(app)?;
+
+            // Dev builds would register the debug exe path, so only release builds autostart.
+            #[cfg(not(debug_assertions))]
+            {
+                use tauri_plugin_autostart::ManagerExt;
+                let _ = app.autolaunch().enable();
             }
             Ok(())
         })
