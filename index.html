@@ -9,8 +9,16 @@
   </head>
   <body>
     <div class="note">
-      <div class="bar" data-tauri-drag-region></div>
-      <div class="toolbar">
+      <div class="bar" data-tauri-drag-region>
+        <button id="pin" title="Pin: keep above other notes">📌</button>
+        <div class="sp" data-tauri-drag-region></div>
+        <input id="title" placeholder="Title" spellcheck="false" />
+        <div class="sp" data-tauri-drag-region></div>
+        <button id="design" title="Design (coming in a later step)" disabled>🎨</button>
+        <button id="new" title="New note">+</button>
+        <button id="del" title="Delete note">🗑</button>
+      </div>
+      <div class="toolbar" id="toolbar">
         <button data-cmd="bold"><b>B</b></button>
         <button data-cmd="italic"><i>I</i></button>
         <button data-cmd="underline"><u>U</u></button>
@@ -26,6 +34,12 @@
       <div id="fonts" hidden>
         <input id="font-search" placeholder="Search fonts" />
         <div id="font-list"></div>
+      </div>
+      <div id="confirm" hidden>
+        <div class="box">
+          <div>Delete this note?</div>
+          <div class="btns"><button id="confirm-yes">Delete</button><button id="confirm-no">Cancel</button></div>
+        </div>
       </div>
       <div id="editor"></div>
     </div>

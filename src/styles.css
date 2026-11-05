@@ -1,18 +1,18 @@
 html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
 .note { height: 100%; display: flex; flex-direction: column; background: #fff7a8; border-radius: 8px; font: 14px/1.15 "Segoe UI", sans-serif; color: #222; }
-.bar { flex: 0 0 24px; background: rgba(0, 0, 0, 0.06); border-radius: 8px 8px 0 0; }
+.bar { position: relative; flex: 0 0 24px; display: flex; align-items: center; gap: 2px; padding: 0 4px; background: rgba(0, 0, 0, 0.06); border-radius: 8px 8px 0 0; }
 #editor { flex: 1; overflow: auto; padding: 6px 10px; }
 .ProseMirror { outline: none; min-height: 100%; }
 .ProseMirror p { margin: 0; }
 .note { position: relative; }
-.toolbar { display: flex; flex-wrap: wrap; gap: 2px; align-items: center; padding: 2px 6px; visibility: hidden; }
+.toolbar { display: flex; flex-wrap: nowrap; overflow-x: scroll; gap: 2px; align-items: center; padding: 2px 6px; visibility: hidden; }
 .note:hover .toolbar, .note:focus-within .toolbar { visibility: visible; }
 .toolbar button { min-width: 22px; height: 22px; border: 0; border-radius: 4px; background: transparent; cursor: pointer; font: inherit; padding: 0 4px; }
 .toolbar button:hover, .toolbar button.on { background: rgba(0, 0, 0, 0.15); }
 .toolbar .font-btn { max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #size { width: 36px; height: 20px; border: 1px solid rgba(0,0,0,.2); border-radius: 4px; background: rgba(255,255,255,.5); font: inherit; text-align: center; -moz-appearance: textfield; }
 #size::-webkit-inner-spin-button { display: none; }
-#fonts { position: absolute; top: 50px; left: 6px; right: 6px; bottom: 6px; z-index: 10; display: flex; flex-direction: column; background: #fff; border: 1px solid rgba(0,0,0,.25); border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+#fonts { position: absolute; top:  0; left: 6px; right: 6px; bottom: 6px; z-index: 10; display: flex; flex-direction: column; background: #fff; border: 1px solid rgba(0,0,0,.25); border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
 #fonts[hidden] { display: none; }
 #font-search { margin: 4px; padding: 3px 6px; font: inherit; }
 #font-list { flex: 1; overflow: auto; }
@@ -33,3 +33,31 @@ html, body { margin: 0; height: 100%; background: transparent; overflow: hidden;
 .ProseMirror ul[data-type="taskList"] li > label { margin-top: 2px; }
 .ProseMirror ul[data-type="taskList"] li > div { flex: 1; }
 .ProseMirror ul[data-type="taskList"] li[data-checked="true"] > div { text-decoration: line-through; color: #888; }
+.bar button { visibility: hidden; width: 22px; height: 20px; border: 0; border-radius: 4px; background: transparent; cursor: pointer; font-size: 12px; padding: 0; }
+.note:hover .bar button, .note:focus-within .bar button { visibility: visible; }
+.bar button:hover:not(:disabled), .bar button.on { background: rgba(0, 0, 0, 0.18); }
+.bar button:disabled { opacity: 0.35; cursor: default; }
+.toolbar > * { flex-shrink: 0; }
+.sp { flex: 1; align-self: stretch; }
+#title { flex: 0 1 auto; field-sizing: content; min-width: 30px; max-width: 100%; box-sizing: border-box; border: 0; background: transparent; text-align: center; font: 12px "Segoe UI", sans-serif; color: #222; outline: none; padding: 2px; }
+#title::placeholder { color: transparent; }
+.note:hover #title::placeholder { color: rgba(0, 0, 0, 0.35); }
+/* Themed scrollbars */
+::-webkit-scrollbar { width: 8px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.22); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(0, 0, 0, 0.4); }
+::-webkit-scrollbar-button, ::-webkit-scrollbar-corner { display: none; }
+#confirm { position: absolute; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.12); border-radius: 8px; }
+#confirm[hidden] { display: none; }
+#confirm .box { display: flex; flex-direction: column; gap: 6px; align-items: center; padding: 8px 10px; max-width: 90%; text-align: center; background: #fff7a8; border: 1px solid rgba(0, 0, 0, 0.25); border-radius: 6px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25); font-size: 13px; }
+#confirm .btns { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; }
+#confirm button { border: 0; border-radius: 4px; padding: 3px 10px; font: inherit; cursor: pointer; background: rgba(0, 0, 0, 0.12); }
+#confirm button:hover { background: rgba(0, 0, 0, 0.22); }
+#confirm-yes { background: #d9534f !important; color: #fff; }
+/* Toolbar floats over the text on hover and only takes layout space while editing. */
+.note { --tb: 32px; }
+.toolbar { position: absolute; top: 24px; left: 0; right: 0; height: var(--tb); box-sizing: border-box; z-index: 5; background: inherit; }
+#editor { transition: margin-top 0.1s; }
+.note:focus-within #editor { margin-top: var(--tb); }
+#fonts { top: calc(24px + var(--tb) + 2px); }

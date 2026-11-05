@@ -14,6 +14,50 @@ fn new_note(app: &AppHandle) {
     open_note(app, &id, None);
 }
 
+// Put a note directly above the desktop but below every program. HWND_BOTTOM would hide it
+// behind the desktop window itself.
+#[cfg(windows)]
+fn sink(app: &AppHandle, label: &str) {
+    use std::ptr::{null, null_mut};
+    use windows_sys::Win32::{Foundation::*, UI::WindowsAndMessaging::*};
+    let Some(w) = app.get_webview_window(label) else { return };
+    let Ok(hwnd) = w.hwnd() else { return };
+    let hwnd = hwnd.0 as HWND;
+    unsafe extern "system" fn find(h: HWND, out: LPARAM) -> i32 {
+        let cls: Vec<u16> = "SHELLDLL_DefView\0".encode_utf16().collect();
+        if !FindWindowExW(h, null_mut(), cls.as_ptr(), null()).is_null() {
+            *(out as *mut HWND) = h;
+            return 0;
+        }
+        1
+    }
+    unsafe {
+        let mut host: HWND = null_mut();
+        EnumWindows(Some(find), &mut host as *mut HWND as LPARAM);
+        if host.is_null() {
+            let cls: Vec<u16> = "Progman\0".encode_utf16().collect();
+            host = FindWindowW(cls.as_ptr(), null());
+        }
+        if host.is_null() {
+            return;
+        }
+        // Insert-after places us *below* the target, so target the window just above the desktop.
+        let mut above = GetWindow(host, GW_HWNDPREV);
+        while !above.is_null() && above == hwnd {
+            above = GetWindow(above, GW_HWNDPREV);
+        }
+        let after = if above.is_null() { HWND_TOP } else { above };
+        SetWindowPos(hwnd, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+}
+#[cfg(not(windows))]
+fn sink(_: &AppHandle, _: &str) {}
+
+#[tauri::command]
+fn sink_note(app: AppHandle, id: String) {
+    sink(&app, &format!("note-{id}"));
+}
+
 fn notes_dir(app: &AppHandle) -> PathBuf {
     app.path().app_data_dir().expect("no app data dir").join("notes")
 }
@@ -24,6 +68,29 @@ fn note_path(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
         return Err("invalid note id".into());
     }
     Ok(notes_dir(app).join(format!("{id}.json")))
+}
+
+// Async so window creation doesn't deadlock on Windows.
+#[tauri::command]
+async fn create_note(app: AppHandle, x: i32, y: i32, w: u32, h: u32) {
+    let id = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis()
+        .to_string();
+    open_note(&app, &id, Some((x + 30, y + 30, w, h)));
+}
+
+#[tauri::command]
+async fn delete_note(app: AppHandle, id: String) -> Result<(), String> {
+    let p = note_path(&app, &id)?;
+    if p.exists() {
+        fs::remove_file(p).map_err(|e| e.to_string())?;
+    }
+    if let Some(w) = app.get_webview_window(&format!("note-{id}")) {
+        let _ = w.destroy();
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -49,6 +116,7 @@ fn open_note(app: &AppHandle, id: &str, bounds: Option<(i32, i32, u32, u32)>) {
     let mut b = WebviewWindowBuilder::new(app, format!("note-{id}"), WebviewUrl::App(format!("index.html?id={id}").into()))
         .title("Sticky note")
         .decorations(false)
+        .skip_taskbar(true)
         .transparent(true)
         .inner_size(300.0, 300.0)
         .min_inner_size(160.0, 120.0);
@@ -73,7 +141,7 @@ pub fn run() {
                 let _ = w.hide();
             }
         })
-        .invoke_handler(tauri::generate_handler![load_note, save_note])
+        .invoke_handler(tauri::generate_handler![load_note, save_note, create_note, delete_note, sink_note])
         .setup(|app| {
             let h = app.handle();
             let mut opened = 0;
@@ -94,6 +162,7 @@ pub fn run() {
                         _ => None,
                     };
                     open_note(h, &id, bounds);
+                    sink(h, &format!("note-{id}"));
                     opened += 1;
                 }
             }
@@ -118,6 +187,9 @@ pub fn run() {
                         for (_, w) in app.webview_windows() {
                             let _ = w.show();
                             let _ = w.unminimize();
+                            // Lift notes above programs once; they sink back to the desktop on blur.
+                            let _ = w.set_always_on_top(true);
+                            let _ = w.set_always_on_top(false);
                         }
                     }
                     "quit" => app.exit(0),

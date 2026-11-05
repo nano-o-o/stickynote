@@ -7,7 +7,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 
 const id = new URLSearchParams(location.search).get("id")!;
 const win = getCurrentWindow();
-const note = { id, html: "", x: 0, y: 0, w: 300, h: 300 };
+const note = { id, html: "", x: 0, y: 0, w: 300, h: 300, pinned: false, title: "" };
 
 let timer: number | undefined;
 function save() {
@@ -108,9 +108,40 @@ search.oninput = renderFonts;
 
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
-  if (!panel.hidden) { panel.hidden = true; editor.commands.focus(); } else win.hide();
+  if (!confirmBox.hidden) { confirmBox.hidden = true; editor.commands.focus(); }
+  else if (!panel.hidden) { panel.hidden = true; editor.commands.focus(); } else win.hide();
 });
 
 win.onMoved(saveBounds);
 win.onResized(saveBounds);
 saveBounds(); // writes the file for a brand-new note
+
+function showPin() {
+  if (!note.pinned) invoke("sink_note", { id }); // unpinned notes sit on the desktop, behind programs
+  $("pin").classList.toggle("on", note.pinned);
+}
+showPin();
+$("pin").onclick = () => { note.pinned = !note.pinned; showPin(); save(); };
+$("new").onclick = () => invoke("create_note", { x: note.x, y: note.y, w: note.w, h: note.h });
+const confirmBox = $("confirm");
+function deleteNote() {
+  clearTimeout(timer); // a pending save would recreate the file
+  invoke("delete_note", { id });
+}
+$("del").onclick = () => (editor.getText().trim() ? (confirmBox.hidden = false) : deleteNote());
+$("confirm-yes").onclick = deleteNote;
+$("confirm-no").onclick = () => { confirmBox.hidden = true; editor.commands.focus(); };
+
+const titleBox = $<HTMLInputElement>("title");
+titleBox.value = note.title;
+titleBox.oninput = () => { note.title = titleBox.value; save(); };
+titleBox.onkeydown = (e) => { if (e.key === "Enter") editor.commands.focus(); };
+
+// Let the mouse wheel scroll the toolbar sideways.
+$("toolbar").addEventListener("wheel", (e) => { $("toolbar").scrollLeft += e.deltaY; });
+
+win.onFocusChanged(({ payload: focused }) => {
+  if (focused || note.pinned) return;
+  // Focus can flicker while clicking; only sink if it is still lost afterwards.
+  setTimeout(async () => { if (!(await win.isFocused()) && !note.pinned) invoke("sink_note", { id }); }, 250);
+});
