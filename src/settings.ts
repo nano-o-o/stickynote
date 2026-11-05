@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
-import { FACTORY, Settings, designForm } from "./design";
+import { FACTORY, Settings, designForm, parseJson } from "./design";
 
-const s: Settings = { ...FACTORY, ...JSON.parse((await invoke<string | null>("load_settings")) ?? "{}") };
+const s: Settings = { ...FACTORY, ...parseJson(await invoke<string | null>("load_settings")) };
 const save = () => invoke("save_settings", { json: JSON.stringify(s) });
 
 let fonts: string[] = [];

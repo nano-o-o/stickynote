@@ -5,13 +5,16 @@ use tauri::{
     AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder, WindowEvent,
 };
 
-fn new_note(app: &AppHandle) {
-    let id = std::time::SystemTime::now()
+fn new_id() -> String {
+    std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_millis()
-        .to_string();
-    open_note(app, &id, None, None);
+        .to_string()
+}
+
+fn new_note(app: &AppHandle) {
+    open_note(app, &new_id(), None, None);
 }
 
 fn settings_path(app: &AppHandle) -> PathBuf {
@@ -29,11 +32,14 @@ fn load_settings(app: AppHandle) -> Option<String> {
 
 #[tauri::command]
 fn save_settings(app: AppHandle, json: String) -> Result<(), String> {
-    serde_json::from_str::<serde_json::Value>(&json).map_err(|e| e.to_string())?;
+    let new = serde_json::from_str::<serde_json::Value>(&json).map_err(|e| e.to_string())?;
+    let was = settings(&app)["autostart"].as_bool().unwrap_or(false);
     let p = settings_path(&app);
     fs::create_dir_all(p.parent().unwrap()).map_err(|e| e.to_string())?;
     fs::write(p, json).map_err(|e| e.to_string())?;
-    apply_autostart(&app);
+    if new["autostart"].as_bool().unwrap_or(false) != was {
+        apply_autostart(&app);
+    }
     Ok(())
 }
 
@@ -43,7 +49,7 @@ fn apply_autostart(app: &AppHandle) {
     {
         use tauri_plugin_autostart::ManagerExt;
         let m = app.autolaunch();
-        let _ = if settings(app)["autostart"].as_bool().unwrap_or(true) { m.enable() } else { m.disable() };
+        let _ = if settings(app)["autostart"].as_bool().unwrap_or(false) { m.enable() } else { m.disable() };
     }
     #[cfg(debug_assertions)]
     let _ = app;
@@ -81,7 +87,9 @@ fn sink(app: &AppHandle, label: &str) {
         while !above.is_null() && above == hwnd {
             above = GetWindow(above, GW_HWNDPREV);
         }
-        let after = if above.is_null() { HWND_TOP } else { above };
+        // Inserting after a topmost window would make us topmost; HWND_TOP stays in the normal band.
+        let topmost = !above.is_null() && (GetWindowLongW(above, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST) != 0;
+        let after = if above.is_null() || topmost { HWND_TOP } else { above };
         SetWindowPos(hwnd, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 }
@@ -108,12 +116,7 @@ fn note_path(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
 // Async so window creation doesn't deadlock on Windows.
 #[tauri::command]
 async fn create_note(app: AppHandle, x: i32, y: i32) {
-    let id = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_millis()
-        .to_string();
-    open_note(&app, &id, None, Some((x + 30, y + 30)));
+    open_note(&app, &new_id(), None, Some((x + 30, y + 30)));
 }
 
 #[tauri::command]
@@ -161,7 +164,7 @@ fn open_note(app: &AppHandle, id: &str, bounds: Option<(i32, i32, u32, u32)>, po
     if bounds.is_none() && pos.is_none() {
         b = b.center();
     }
-    let win = b.build().expect("failed to open note window");
+    let Ok(win) = b.build() else { return }; // e.g. duplicate label from an id collision
     if let Some((x, y, w, h)) = bounds {
         let _ = win.set_size(PhysicalSize::new(w, h));
         let _ = win.set_position(PhysicalPosition::new(x, y));
@@ -188,6 +191,16 @@ pub fn run() {
         .setup(|app| {
             let h = app.handle();
             let mut opened = 0;
+            let mons = h.available_monitors().unwrap_or_default();
+            // The window's center must be on a connected monitor, else the note could be unreachable.
+            let on_screen = |x: i32, y: i32, w: u32, hh: u32| {
+                let (cx, cy) = (x + (w / 2) as i32, y + (hh / 2) as i32);
+                mons.is_empty()
+                    || mons.iter().any(|m| {
+                        let (p, s) = (m.position(), m.size());
+                        cx >= p.x && cx < p.x + s.width as i32 && cy >= p.y && cy < p.y + s.height as i32
+                    })
+            };
             if let Ok(rd) = fs::read_dir(notes_dir(h)) {
                 for f in rd.flatten() {
                     let p = f.path();
@@ -201,7 +214,7 @@ pub fn run() {
                         .unwrap_or_default();
                     let bounds = match (v["x"].as_i64(), v["y"].as_i64(), v["w"].as_u64(), v["h"].as_u64()) {
                         // Windows reports -32000 for minimized windows; older builds saved that.
-                        (Some(x), Some(y), Some(w), Some(h)) if x > -30000 => Some((x as i32, y as i32, w as u32, h as u32)),
+                        (Some(x), Some(y), Some(w), Some(h)) if x > -30000 && on_screen(x as i32, y as i32, w as u32, h as u32) => Some((x as i32, y as i32, w as u32, h as u32)),
                         _ => None,
                     };
                     open_note(h, &id, bounds, None);
@@ -213,13 +226,15 @@ pub fn run() {
                 new_note(h);
             }
 
-            let items = [
-                &MenuItem::with_id(app, "new", "New note", true, None::<&str>)?,
-                &MenuItem::with_id(app, "show", "Show all", true, None::<&str>)?,
-                &MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?,
-                &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
-            ];
-            let menu = Menu::with_items(app, &[items[0], items[1], items[2], items[3]])?;
+            let menu = Menu::with_items(
+                app,
+                &[
+                    &MenuItem::with_id(app, "new", "New note", true, None::<&str>)?,
+                    &MenuItem::with_id(app, "show", "Show all", true, None::<&str>)?,
+                    &MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?,
+                    &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
+                ],
+            )?;
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
                 .tooltip("Sticky Notes")

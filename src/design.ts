@@ -2,8 +2,13 @@ import { colorPicker } from "./picker";
 // Shared by the note's design popup and the settings window.
 export const FACTORY = {
   color: "#fff7a8", barColor: "", pattern: "plain", corners: "sharp", border: "none", shadow: false, opacity: 100,
-  font: "Segoe UI", size: 14, lh: 1.15, ps: 0, w: 300, h: 300, autostart: true,
+  font: "Segoe UI", size: 14, lh: 1.15, ps: 0, w: 300, h: 300, autostart: false,
 };
+
+// Corrupt or missing JSON falls back to empty so a bad file can't blank the window.
+export function parseJson(s: string | null): Record<string, unknown> {
+  try { return JSON.parse(s ?? ""); } catch { return {}; }
+}
 export type Settings = typeof FACTORY;
 
 const R = { sharp: "0px", soft: "8px", round: "20px" } as Record<string, string>;
@@ -16,7 +21,7 @@ export function applyDesign(n: HTMLElement, d: Settings) {
   set("--op", d.opacity + "%");
   set("--r", R[d.corners] ?? R.soft);
   set("--bw", BW[d.border] ?? "0px");
-  set("--font", `'${d.font}'`);
+  set("--font", `'${d.font.replace(/['\\]/g, "\\$&")}', 'Segoe UI'`);
   set("--size", d.size + "px");
   set("--lh", String(d.lh));
   set("--ps", d.ps + "px");
@@ -61,12 +66,12 @@ export function designForm(d: Settings, change: () => void): HTMLElement[] {
     };
     return b;
   };
-  const custom = pick(() => d.color, (c) => { d.color = c; });
+  const custom = pick(() => d.color, (c) => { d.color = c; if (!d.barColor) bar.style.background = c; });
   const sw = PRESETS.map((c) => {
     const b = document.createElement("button");
     b.className = "sw";
     b.style.background = c;
-    b.onclick = () => { d.color = c; custom.style.background = c; change(); };
+    b.onclick = () => { d.color = c; custom.style.background = c; if (!d.barColor) bar.style.background = c; change(); };
     return b;
   });
   const bar = pick(() => d.barColor || d.color, (c) => { d.barColor = c; });

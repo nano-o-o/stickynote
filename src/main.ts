@@ -7,16 +7,23 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 import { colorPicker } from "./picker";
-import { FACTORY, applyDesign, designForm } from "./design";
+import { FACTORY, applyDesign, designForm, parseJson } from "./design";
 
 const id = new URLSearchParams(location.search).get("id")!;
 const win = getCurrentWindow();
 const note = { ...FACTORY, id, html: "", x: 0, y: 0, pinned: false, title: "" };
 
-let timer: number | undefined;
+let timer: number | undefined, deleted = false;
+// Writes a pending save now (also called on blur so quitting from the tray can't drop edits).
+function flush() {
+  if (timer === undefined) return;
+  clearTimeout(timer);
+  timer = undefined;
+  if (!deleted) invoke("save_note", { id, json: JSON.stringify(note) });
+}
 function save() {
   clearTimeout(timer);
-  timer = window.setTimeout(() => invoke("save_note", { id, json: JSON.stringify(note) }), 400);
+  timer = window.setTimeout(flush, 400);
 }
 
 async function saveBounds() {
@@ -27,11 +34,9 @@ async function saveBounds() {
 }
 
 const stored = await invoke<string | null>("load_note", { id });
-if (stored) Object.assign(note, JSON.parse(stored));
-else { // a brand-new note starts from the user's defaults
-  const d = await invoke<string | null>("load_settings");
-  if (d) Object.assign(note, JSON.parse(d), { id });
-}
+if (stored) Object.assign(note, parseJson(stored), { id });
+else // a brand-new note starts from the user's defaults
+  Object.assign(note, parseJson(await invoke<string | null>("load_settings")), { id });
 
 const DEFAULT_FONT = "Segoe UI"; // fallback typeface
 const $ = <T extends HTMLElement>(i: string) => document.getElementById(i) as T;
@@ -176,8 +181,11 @@ handle.onpointerdown = (e) => {
 function fit() {
   if (pop.hidden) return;
   const r = pop.getBoundingClientRect();
-  pop.style.left = pop.offsetLeft + Math.max(2, Math.min(r.left, innerWidth - r.width - 2)) - r.left + "px";
-  pop.style.top = pop.offsetTop + Math.max(2, Math.min(r.top, innerHeight - r.height - 2)) - r.top + "px";
+  const dx = Math.max(2, Math.min(r.left, innerWidth - r.width - 2)) - r.left;
+  const dy = Math.max(2, Math.min(r.top, innerHeight - r.height - 2)) - r.top;
+  if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return; // already inside; rewriting styles would re-trigger the observer
+  pop.style.left = pop.offsetLeft + dx + "px";
+  pop.style.top = pop.offsetTop + dy + "px";
 }
 new ResizeObserver(fit).observe(pop);
 
@@ -317,7 +325,8 @@ $("pin").onclick = () => { note.pinned = !note.pinned; showPin(); save(); };
 $("new").onclick = () => invoke("create_note", { x: note.x, y: note.y });
 const confirmBox = $("confirm");
 function deleteNote() {
-  clearTimeout(timer); // a pending save would recreate the file
+  deleted = true; // blocks any pending or in-flight save from recreating the file
+  clearTimeout(timer);
   invoke("delete_note", { id });
 }
 $("del").onclick = () => (editor.getText().trim() ? (confirmBox.hidden = false) : deleteNote());
@@ -333,6 +342,7 @@ titleBox.onkeydown = (e) => { if (e.key === "Enter") editor.commands.focus(); };
 $("toolbar").addEventListener("wheel", (e) => { $("toolbar").scrollLeft += e.deltaY; });
 
 win.onFocusChanged(({ payload: focused }) => {
+  if (!focused) flush();
   if (focused || note.pinned) return;
   // Focus can flicker while clicking; only sink if it is still lost afterwards.
   setTimeout(async () => { if (!(await win.isFocused()) && !note.pinned) invoke("sink_note", { id }); }, 250);
