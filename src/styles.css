@@ -100,3 +100,22 @@ html, body { margin: 0; height: 100%; background: transparent; overflow: hidden;
 #pop .sw:disabled { cursor: default; outline: none; }
 #pop .none .plus { margin-left: 0; }
 #pop .none .sw { font-size: 18px; line-height: 1; }
+/* Per-note design (slice 6): variables are set by applyDesign() */
+body { box-sizing: border-box; }
+body:has(.note.shadow) { padding: 4px 8px 10px; }
+.note { box-sizing: border-box; border-radius: var(--r, 8px); border: var(--bw, 0px) solid color-mix(in srgb, var(--paper) 65%, black);
+  background-color: color-mix(in srgb, var(--paper) var(--op, 100%), transparent);
+  font-family: var(--font, "Segoe UI"), "Segoe UI", sans-serif; font-size: var(--size, 14px); line-height: var(--lh, 1.15); }
+.note.shadow { box-shadow: 0 2px 6px rgba(0,0,0,.4); }
+.note[data-pattern="lined"] { background-image: repeating-linear-gradient(to bottom, transparent 0 21px, rgba(0,0,0,.15) 21px 22px); }
+.note[data-pattern="grid"] { background-image: linear-gradient(rgba(0,0,0,.12) 1px, transparent 1px), linear-gradient(90deg, rgba(0,0,0,.12) 1px, transparent 1px); background-size: 16px 16px; }
+.note[data-pattern="dots"] { background-image: radial-gradient(rgba(0,0,0,.3) 1px, transparent 1.5px); background-size: 16px 16px; }
+.bar { border-radius: var(--r, 8px) var(--r, 8px) 0 0; }
+#confirm { border-radius: var(--r, 8px); }
+.ProseMirror p { margin: 0 0 var(--ps, 0px); }
+#pop button.on { background: rgba(0,0,0,.2); }
+#pop .row input[type=range] { width: 120px; }
+.bar { background: var(--bar, rgba(0, 0, 0, 0.06)); }
+#pop { max-height: calc(100% - 4px); box-sizing: border-box; overflow-y: auto; }
+#pop .drag { position: sticky; top: 0; z-index: 1; background: var(--paper-hi); }
+.bar button svg, .toolbar button svg { display: block; margin: auto; pointer-events: none; }

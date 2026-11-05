@@ -5,10 +5,13 @@ import { TextStyle, FontFamily, FontSize, Color, BackgroundColor } from "@tiptap
 import { Extension } from "@tiptap/core";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { LogicalSize } from "@tauri-apps/api/dpi";
+import { colorPicker } from "./picker";
+import { FACTORY, applyDesign, designForm } from "./design";
 
 const id = new URLSearchParams(location.search).get("id")!;
 const win = getCurrentWindow();
-const note = { id, html: "", x: 0, y: 0, w: 300, h: 300, pinned: false, title: "" };
+const note = { ...FACTORY, id, html: "", x: 0, y: 0, pinned: false, title: "" };
 
 let timer: number | undefined;
 function save() {
@@ -25,10 +28,15 @@ async function saveBounds() {
 
 const stored = await invoke<string | null>("load_note", { id });
 if (stored) Object.assign(note, JSON.parse(stored));
+else { // a brand-new note starts from the user's defaults
+  const d = await invoke<string | null>("load_settings");
+  if (d) Object.assign(note, JSON.parse(d), { id });
+}
 
-const DEFAULT_FONT = "Segoe UI";
-const DEFAULT_SIZE = 14;
+const DEFAULT_FONT = "Segoe UI"; // fallback typeface
 const $ = <T extends HTMLElement>(i: string) => document.getElementById(i) as T;
+const noteEl = document.querySelector<HTMLElement>(".note")!;
+applyDesign(noteEl, note);
 
 // Line and paragraph spacing live on paragraphs (and headings), stored as inline styles.
 const Spacing = Extension.create({
@@ -58,15 +66,30 @@ const editor = new Editor({
   onTransaction: syncToolbar,
 });
 
+// Squiggles only while editing.
+const pm = editor.view.dom as HTMLElement;
+pm.spellcheck = pm === document.activeElement;
+pm.addEventListener("focus", () => (pm.spellcheck = true));
+pm.addEventListener("blur", () => (pm.spellcheck = false));
+
+// Grow or shrink the window so the text just fits (width stays).
+$("fit").onclick = () => {
+  const ed = $("editor");
+  pm.style.minHeight = "0"; // ProseMirror normally stretches to the editor height
+  const delta = pm.offsetHeight + (ed.offsetHeight - ed.clientHeight + 12) - ed.clientHeight;
+  pm.style.minHeight = "";
+  win.setSize(new LogicalSize(innerWidth, Math.min(innerHeight + delta, screen.availHeight)));
+};
+
 function syncToolbar() {
   document.querySelectorAll<HTMLElement>("[data-cmd]").forEach((b) =>
     b.classList.toggle("on", editor.isActive(b.dataset.cmd!)));
   const a = editor.getAttributes("textStyle");
-  const font = (a.fontFamily as string | undefined)?.split(",")[0].replace(/['"]/g, "") ?? DEFAULT_FONT;
+  const font = (a.fontFamily as string | undefined)?.split(",")[0].replace(/['"]/g, "") ?? note.font;
   $("font-btn").textContent = font;
   $("font-btn").style.fontFamily = `'${font}', '${DEFAULT_FONT}'`;
   const size = $<HTMLInputElement>("size");
-  if (document.activeElement !== size) size.value = parseFloat(a.fontSize ?? "") ? String(parseFloat(a.fontSize)) : String(DEFAULT_SIZE);
+  if (document.activeElement !== size) size.value = String(parseFloat(a.fontSize ?? "") || note.size);
 }
 
 // Keep the editor selection when clicking toolbar buttons.
@@ -83,7 +106,7 @@ function setSize(n: number) {
   if (n >= 1 && n <= 400) editor.chain().focus().setFontSize(n + "px").run();
 }
 const sizeBox = $<HTMLInputElement>("size");
-const curSize = () => parseFloat(editor.getAttributes("textStyle").fontSize ?? "") || DEFAULT_SIZE;
+const curSize = () => parseFloat(editor.getAttributes("textStyle").fontSize ?? "") || note.size;
 $("size-dec").onclick = () => setSize(curSize() - 1);
 $("size-inc").onclick = () => setSize(curSize() + 1);
 sizeBox.onchange = () => setSize(Number(sizeBox.value));
@@ -131,8 +154,8 @@ const PALETTES: Record<string, string[]> = {
   highlight: ["#fff176", "#ffb3b3", "#ffcc80", "#a5d6a7", "#90caf9", "#ce93d8"],
 };
 const SPACING = {
-  lineHeight: { presets: [1, 1.15, 1.5, 2], min: 0.8, max: 4, step: 0.05, unit: "", def: 1.15 },
-  paraSpacing: { presets: [0, 4, 8, 16], min: 0, max: 100, step: 1, unit: "px", def: 0 },
+  lineHeight: { presets: [1, 1.15, 1.5, 2], min: 0.8, max: 4, step: 0.05, unit: "" },
+  paraSpacing: { presets: [0, 4, 8, 16], min: 0, max: 100, step: 1, unit: "px" },
 } as const;
 const recents = (k: string): string[] => { try { return JSON.parse(localStorage.getItem("recent-" + k) ?? "[]"); } catch { return []; } };
 
@@ -145,9 +168,18 @@ handle.onpointerdown = (e) => {
   if ((e.target as HTMLElement).closest(".x")) return;
   handle.setPointerCapture(e.pointerId);
   const dx = e.clientX - pop.offsetLeft, dy = e.clientY - pop.offsetTop;
-  handle.onpointermove = (m) => { pop.style.left = m.clientX - dx + "px"; pop.style.top = m.clientY - dy + "px"; };
+  handle.onpointermove = (m) => { pop.style.left = m.clientX - dx + "px"; pop.style.top = m.clientY - dy + "px"; fit(); };
   handle.onpointerup = () => { handle.onpointermove = null; };
 };
+
+// Keep the popup fully inside the note, also when its content grows.
+function fit() {
+  if (pop.hidden) return;
+  const r = pop.getBoundingClientRect();
+  pop.style.left = pop.offsetLeft + Math.max(2, Math.min(r.left, innerWidth - r.width - 2)) - r.left + "px";
+  pop.style.top = pop.offsetTop + Math.max(2, Math.min(r.top, innerHeight - r.height - 2)) - r.top + "px";
+}
+new ResizeObserver(fit).observe(pop);
 
 // Right-click shows the toolbar at the cursor (like Word's mini toolbar).
 const tb = $("toolbar");
@@ -192,7 +224,9 @@ function row(...els: HTMLElement[]) {
 }
 
 function buildPop(kind: string) {
-  if (kind === "color" || kind === "highlight") {
+  if (kind === "design") {
+    pop.replaceChildren(handle, ...designForm(note, () => { applyDesign(noteEl, note); save(); }));
+  } else if (kind === "color" || kind === "highlight") {
     const swatch = (c: string | null, label?: string) => {
       const b = document.createElement("button");
       b.className = "sw";
@@ -202,21 +236,15 @@ function buildPop(kind: string) {
       return b;
     };
     const lab = (t: string) => Object.assign(document.createElement("div"), { textContent: t, className: "lab" });
-    const custom = document.createElement("input");
-    custom.type = "color";
-    custom.hidden = true;
-    // 'change' fires when the picker closes, so the recent list only gets the final choice.
-    custom.onchange = () => {
-      const r = [custom.value, ...recents(kind).filter((x) => x !== custom.value)].slice(0, 6);
-      localStorage.setItem("recent-" + kind, JSON.stringify(r));
-      applyColor(kind, custom.value);
-      pop.hidden = true;
-    };
     const plus = document.createElement("button");
     plus.className = "sw plus";
     plus.textContent = "+";
     plus.title = "Custom color";
-    plus.onclick = () => custom.click();
+    plus.onclick = () => pop.replaceChildren(handle, colorPicker(kind === "color" ? "#222222" : "#fff176", () => {}, (c) => {
+      localStorage.setItem("recent-" + kind, JSON.stringify([c, ...recents(kind).filter((x) => x !== c)].slice(0, 6)));
+      applyColor(kind, c);
+      pop.hidden = true;
+    }));
     const rec = recents(kind);
     const history = [lab("History:"), row(...(rec.length ? rec.map((c) => swatch(c)) : [Object.assign(swatch(null), { disabled: true })]))];
     const none = swatch(null, "No color");
@@ -224,11 +252,11 @@ function buildPop(kind: string) {
     if (kind === "color") {
       const def = swatch("#222222", "Default");
       def.onclick = () => { applyColor(kind, null); pop.hidden = true; };
-      pop.replaceChildren(handle, lab("Default:"), row(def), lab("Colors:"), row(...PALETTES.color.map((c) => swatch(c)), plus, custom), ...history);
+      pop.replaceChildren(handle, lab("Default:"), row(def), lab("Colors:"), row(...PALETTES.color.map((c) => swatch(c)), plus), ...history);
     } else {
       const g = row(...PALETTES.highlight.map((c) => swatch(c)));
       g.classList.add("grid");
-      const noneRow = row(none, plus, custom);
+      const noneRow = row(none, plus);
       noneRow.classList.add("none");
       pop.replaceChildren(handle, g, noneRow, ...history);
     }
@@ -238,7 +266,7 @@ function buildPop(kind: string) {
     const num = document.createElement("input");
     num.type = "number";
     Object.assign(num, { min: s.min, max: s.max, step: s.step });
-    num.value = String(parseFloat(para ?? "") || (para === "0px" ? 0 : s.def));
+    num.value = String(parseFloat(para ?? "") || (para === "0px" ? 0 : kind === "lineHeight" ? note.lh : note.ps));
     const apply = (v: number) => {
       if (!(v >= s.min && v <= s.max)) return;
       num.value = String(v);
@@ -286,7 +314,7 @@ function showPin() {
 }
 showPin();
 $("pin").onclick = () => { note.pinned = !note.pinned; showPin(); save(); };
-$("new").onclick = () => invoke("create_note", { x: note.x, y: note.y, w: note.w, h: note.h });
+$("new").onclick = () => invoke("create_note", { x: note.x, y: note.y });
 const confirmBox = $("confirm");
 function deleteNote() {
   clearTimeout(timer); // a pending save would recreate the file

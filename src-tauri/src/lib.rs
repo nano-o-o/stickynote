@@ -11,7 +11,42 @@ fn new_note(app: &AppHandle) {
         .unwrap()
         .as_millis()
         .to_string();
-    open_note(app, &id, None);
+    open_note(app, &id, None, None);
+}
+
+fn settings_path(app: &AppHandle) -> PathBuf {
+    app.path().app_data_dir().expect("no app data dir").join("settings.json")
+}
+
+fn settings(app: &AppHandle) -> serde_json::Value {
+    fs::read_to_string(settings_path(app)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+
+#[tauri::command]
+fn load_settings(app: AppHandle) -> Option<String> {
+    fs::read_to_string(settings_path(&app)).ok()
+}
+
+#[tauri::command]
+fn save_settings(app: AppHandle, json: String) -> Result<(), String> {
+    serde_json::from_str::<serde_json::Value>(&json).map_err(|e| e.to_string())?;
+    let p = settings_path(&app);
+    fs::create_dir_all(p.parent().unwrap()).map_err(|e| e.to_string())?;
+    fs::write(p, json).map_err(|e| e.to_string())?;
+    apply_autostart(&app);
+    Ok(())
+}
+
+// Dev builds would register the debug exe path, so only release builds touch autostart.
+fn apply_autostart(app: &AppHandle) {
+    #[cfg(not(debug_assertions))]
+    {
+        use tauri_plugin_autostart::ManagerExt;
+        let m = app.autolaunch();
+        let _ = if settings(app)["autostart"].as_bool().unwrap_or(true) { m.enable() } else { m.disable() };
+    }
+    #[cfg(debug_assertions)]
+    let _ = app;
 }
 
 // Put a note directly above the desktop but below every program. HWND_BOTTOM would hide it
@@ -72,13 +107,13 @@ fn note_path(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
 
 // Async so window creation doesn't deadlock on Windows.
 #[tauri::command]
-async fn create_note(app: AppHandle, x: i32, y: i32, w: u32, h: u32) {
+async fn create_note(app: AppHandle, x: i32, y: i32) {
     let id = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_millis()
         .to_string();
-    open_note(&app, &id, Some((x + 30, y + 30, w, h)));
+    open_note(&app, &id, None, Some((x + 30, y + 30)));
 }
 
 #[tauri::command]
@@ -112,20 +147,25 @@ fn save_note(app: AppHandle, id: String, json: String) -> Result<(), String> {
     fs::rename(tmp, p).map_err(|e| e.to_string())
 }
 
-fn open_note(app: &AppHandle, id: &str, bounds: Option<(i32, i32, u32, u32)>) {
+// `bounds` restores a saved note; `pos` places a new note (default size from settings).
+fn open_note(app: &AppHandle, id: &str, bounds: Option<(i32, i32, u32, u32)>, pos: Option<(i32, i32)>) {
+    let s = settings(app);
     let mut b = WebviewWindowBuilder::new(app, format!("note-{id}"), WebviewUrl::App(format!("index.html?id={id}").into()))
         .title("Sticky note")
         .decorations(false)
         .skip_taskbar(true)
         .transparent(true)
-        .inner_size(300.0, 300.0)
+        .shadow(false) // Windows 11 otherwise adds its own shadow and rounds the corners
+        .inner_size(s["w"].as_f64().unwrap_or(300.0), s["h"].as_f64().unwrap_or(300.0))
         .min_inner_size(160.0, 120.0);
-    if bounds.is_none() {
+    if bounds.is_none() && pos.is_none() {
         b = b.center();
     }
     let win = b.build().expect("failed to open note window");
     if let Some((x, y, w, h)) = bounds {
         let _ = win.set_size(PhysicalSize::new(w, h));
+        let _ = win.set_position(PhysicalPosition::new(x, y));
+    } else if let Some((x, y)) = pos {
         let _ = win.set_position(PhysicalPosition::new(x, y));
     }
 }
@@ -136,12 +176,15 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         // Notes are never destroyed by Alt+F4; they hide, and the tray's Show all brings them back.
         .on_window_event(|w, e| {
+            if w.label() == "settings" {
+                return; // the settings window really closes
+            }
             if let WindowEvent::CloseRequested { api, .. } = e {
                 api.prevent_close();
                 let _ = w.hide();
             }
         })
-        .invoke_handler(tauri::generate_handler![load_note, save_note, create_note, delete_note, sink_note])
+        .invoke_handler(tauri::generate_handler![load_note, save_note, create_note, delete_note, sink_note, load_settings, save_settings])
         .setup(|app| {
             let h = app.handle();
             let mut opened = 0;
@@ -161,7 +204,7 @@ pub fn run() {
                         (Some(x), Some(y), Some(w), Some(h)) if x > -30000 => Some((x as i32, y as i32, w as u32, h as u32)),
                         _ => None,
                     };
-                    open_note(h, &id, bounds);
+                    open_note(h, &id, bounds, None);
                     sink(h, &format!("note-{id}"));
                     opened += 1;
                 }
@@ -173,7 +216,7 @@ pub fn run() {
             let items = [
                 &MenuItem::with_id(app, "new", "New note", true, None::<&str>)?,
                 &MenuItem::with_id(app, "show", "Show all", true, None::<&str>)?,
-                &MenuItem::with_id(app, "settings", "Settings", false, None::<&str>)?, // enabled in slice 6
+                &MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?,
                 &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
             ];
             let menu = Menu::with_items(app, &[items[0], items[1], items[2], items[3]])?;
@@ -192,17 +235,23 @@ pub fn run() {
                             let _ = w.set_always_on_top(false);
                         }
                     }
+                    "settings" => match app.get_webview_window("settings") {
+                        Some(w) => {
+                            let _ = w.set_focus();
+                        }
+                        None => {
+                            let _ = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
+                                .title("Sticky Notes settings")
+                                .inner_size(400.0, 640.0)
+                                .build();
+                        }
+                    },
                     "quit" => app.exit(0),
                     _ => {}
                 })
                 .build(app)?;
 
-            // Dev builds would register the debug exe path, so only release builds autostart.
-            #[cfg(not(debug_assertions))]
-            {
-                use tauri_plugin_autostart::ManagerExt;
-                let _ = app.autolaunch().enable();
-            }
+            apply_autostart(h);
             Ok(())
         })
         .run(tauri::generate_context!())
