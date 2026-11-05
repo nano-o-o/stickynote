@@ -23,14 +23,22 @@
         <button data-cmd="italic"><i>I</i></button>
         <button data-cmd="underline"><u>U</u></button>
         <button data-cmd="strike"><s>S</s></button>
+        <i class="vr"></i>
         <button data-cmd="bulletList" title="Bullets">•</button>
         <button data-cmd="orderedList" title="Numbering">1.</button>
         <button data-cmd="taskList" title="Checklist">☑</button>
+        <i class="vr"></i>
         <button id="font-btn" class="font-btn"></button>
         <button id="size-dec">−</button>
         <input id="size" type="number" min="1" max="400" />
         <button id="size-inc">+</button>
+        <i class="vr"></i>
+        <button data-pop="color" title="Text color"><span style="border-bottom:3px solid var(--c,#222)">A</span></button>
+        <button data-pop="highlight" title="Highlight">🖍</button>
+        <button data-pop="lineHeight" title="Line spacing">↕</button>
+        <button data-pop="paraSpacing" title="Paragraph spacing">¶</button>
       </div>
+      <div id="pop" hidden></div>
       <div id="fonts" hidden>
         <input id="font-search" placeholder="Search fonts" />
         <div id="font-list"></div>

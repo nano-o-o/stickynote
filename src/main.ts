@@ -1,7 +1,8 @@
 import { Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { TaskList, TaskItem } from "@tiptap/extension-list";
-import { TextStyle, FontFamily, FontSize } from "@tiptap/extension-text-style";
+import { TextStyle, FontFamily, FontSize, Color, BackgroundColor } from "@tiptap/extension-text-style";
+import { Extension } from "@tiptap/core";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
@@ -29,9 +30,25 @@ const DEFAULT_FONT = "Segoe UI";
 const DEFAULT_SIZE = 14;
 const $ = <T extends HTMLElement>(i: string) => document.getElementById(i) as T;
 
+// Line and paragraph spacing live on paragraphs (and headings), stored as inline styles.
+const Spacing = Extension.create({
+  name: "spacing",
+  addGlobalAttributes() {
+    const attr = (css: string) => ({
+      default: null,
+      parseHTML: (el: HTMLElement) => (el.style as any)[css] || null,
+      renderHTML: (a: any) => {
+        const v = a[css === "lineHeight" ? "lineHeight" : "paraSpacing"];
+        return v ? { style: `${css === "lineHeight" ? "line-height" : "margin-bottom"}:${v}` } : {};
+      },
+    });
+    return [{ types: ["paragraph", "heading"], attributes: { lineHeight: attr("lineHeight"), paraSpacing: attr("marginBottom") } }];
+  },
+});
+
 const editor = new Editor({
   element: document.getElementById("editor")!,
-  extensions: [StarterKit, TextStyle, FontFamily, FontSize, TaskList, TaskItem.configure({ nested: true })],
+  extensions: [StarterKit, TextStyle, FontFamily, FontSize, Color, BackgroundColor, Spacing, TaskList, TaskItem.configure({ nested: true })],
   content: note.html,
   autofocus: "end",
   onUpdate: ({ editor }) => {
@@ -90,6 +107,7 @@ function renderFonts() {
 }
 $("font-btn").onclick = async () => {
   panel.hidden = !panel.hidden;
+  pop.hidden = true;
   if (panel.hidden) return;
   if (!families) {
     try {
@@ -106,8 +124,154 @@ $("font-btn").onclick = async () => {
 };
 search.oninput = renderFonts;
 
+// Shared popup: color/highlight palettes and line/paragraph spacing.
+const pop = $("pop");
+const PALETTES: Record<string, string[]> = {
+  color: ["#222222", "#d9534f", "#e8833a", "#2e8b57", "#2a6fdb", "#8e44ad"],
+  highlight: ["#fff176", "#ffb3b3", "#ffcc80", "#a5d6a7", "#90caf9", "#ce93d8"],
+};
+const SPACING = {
+  lineHeight: { presets: [1, 1.15, 1.5, 2], min: 0.8, max: 4, step: 0.05, unit: "", def: 1.15 },
+  paraSpacing: { presets: [0, 4, 8, 16], min: 0, max: 100, step: 1, unit: "px", def: 0 },
+} as const;
+const recents = (k: string): string[] => { try { return JSON.parse(localStorage.getItem("recent-" + k) ?? "[]"); } catch { return []; } };
+
+// Drag handle so the popup can be moved off the text.
+const handle = document.createElement("div");
+handle.className = "drag";
+handle.innerHTML = '<span>⠿</span><button class="x" title="Close">×</button>';
+handle.querySelector<HTMLElement>(".x")!.onclick = () => { pop.hidden = true; editor.commands.focus(); };
+handle.onpointerdown = (e) => {
+  if ((e.target as HTMLElement).closest(".x")) return;
+  handle.setPointerCapture(e.pointerId);
+  const dx = e.clientX - pop.offsetLeft, dy = e.clientY - pop.offsetTop;
+  handle.onpointermove = (m) => { pop.style.left = m.clientX - dx + "px"; pop.style.top = m.clientY - dy + "px"; };
+  handle.onpointerup = () => { handle.onpointermove = null; };
+};
+
+// Right-click shows the toolbar at the cursor (like Word's mini toolbar).
+const tb = $("toolbar");
+document.addEventListener("contextmenu", (e) => {
+  e.preventDefault();
+  tb.classList.add("float");
+  const { from, to } = editor.state.selection;
+  const a = editor.view.coordsAtPos(from), b = editor.view.coordsAtPos(to);
+  const r = tb.getBoundingClientRect();
+  // Sit above the selection so it never covers the text; below it when there is no room above.
+  const top = a.top - r.height - 4 >= 2 ? a.top - r.height - 4 : b.bottom + 4;
+  tb.style.left = Math.max(2, Math.min(a.left, innerWidth - r.width - 2)) + "px";
+  tb.style.top = Math.max(2, Math.min(top, innerHeight - r.height - 2)) + "px";
+});
+const unfloat = () => { tb.classList.remove("float"); tb.style.left = tb.style.top = ""; }; // inline left/top would override the docked position
+document.addEventListener("mousedown", (e) => {
+  const t = e.target as HTMLElement;
+  if (!t.closest("#toolbar, #pop, #fonts")) unfloat();
+}, true);
+
+function setPara(key: string, value: string) {
+  editor.chain().focus().command(({ tr, state }) => {
+    state.doc.nodesBetween(state.selection.from, state.selection.to, (n, pos) => {
+      if (n.type.name === "paragraph" || n.type.name === "heading") tr.setNodeMarkup(pos, undefined, { ...n.attrs, [key]: value });
+    });
+    return true;
+  }).run();
+}
+
+function applyColor(kind: string, c: string | null) {
+  const ch = editor.chain().focus();
+  if (kind === "color") (c ? ch.setColor(c) : ch.unsetColor()).run();
+  else (c ? ch.setBackgroundColor(c) : ch.unsetBackgroundColor()).run();
+  if (kind === "color") document.querySelector<HTMLElement>('[data-pop="color"]')!.style.setProperty("--c", c ?? "#222");
+}
+
+function row(...els: HTMLElement[]) {
+  const r = document.createElement("div");
+  r.className = "row";
+  r.append(...els);
+  return r;
+}
+
+function buildPop(kind: string) {
+  if (kind === "color" || kind === "highlight") {
+    const swatch = (c: string | null, label?: string) => {
+      const b = document.createElement("button");
+      b.className = "sw";
+      b.style.background = c ?? "#d9d9d9";
+      b.title = label ?? c ?? "";
+      b.onclick = () => { applyColor(kind, c); pop.hidden = true; };
+      return b;
+    };
+    const lab = (t: string) => Object.assign(document.createElement("div"), { textContent: t, className: "lab" });
+    const custom = document.createElement("input");
+    custom.type = "color";
+    custom.hidden = true;
+    // 'change' fires when the picker closes, so the recent list only gets the final choice.
+    custom.onchange = () => {
+      const r = [custom.value, ...recents(kind).filter((x) => x !== custom.value)].slice(0, 6);
+      localStorage.setItem("recent-" + kind, JSON.stringify(r));
+      applyColor(kind, custom.value);
+      pop.hidden = true;
+    };
+    const plus = document.createElement("button");
+    plus.className = "sw plus";
+    plus.textContent = "+";
+    plus.title = "Custom color";
+    plus.onclick = () => custom.click();
+    const rec = recents(kind);
+    const history = [lab("History:"), row(...(rec.length ? rec.map((c) => swatch(c)) : [Object.assign(swatch(null), { disabled: true })]))];
+    const none = swatch(null, "No color");
+    none.textContent = "×";
+    if (kind === "color") {
+      const def = swatch("#222222", "Default");
+      def.onclick = () => { applyColor(kind, null); pop.hidden = true; };
+      pop.replaceChildren(handle, lab("Default:"), row(def), lab("Colors:"), row(...PALETTES.color.map((c) => swatch(c)), plus, custom), ...history);
+    } else {
+      const g = row(...PALETTES.highlight.map((c) => swatch(c)));
+      g.classList.add("grid");
+      const noneRow = row(none, plus, custom);
+      noneRow.classList.add("none");
+      pop.replaceChildren(handle, g, noneRow, ...history);
+    }
+  } else {
+    const s = SPACING[kind as keyof typeof SPACING];
+    const para = editor.state.selection.$from.parent.attrs[kind] as string | null;
+    const num = document.createElement("input");
+    num.type = "number";
+    Object.assign(num, { min: s.min, max: s.max, step: s.step });
+    num.value = String(parseFloat(para ?? "") || (para === "0px" ? 0 : s.def));
+    const apply = (v: number) => {
+      if (!(v >= s.min && v <= s.max)) return;
+      num.value = String(v);
+      setPara(kind, v + s.unit);
+    };
+    num.onchange = () => apply(Number(num.value));
+    num.onkeydown = (e) => { if (e.key === "Enter") { apply(Number(num.value)); pop.hidden = true; editor.commands.focus(); } };
+    const presets = s.presets.map((p) => {
+      const b = document.createElement("button");
+      b.textContent = String(p);
+      b.onclick = () => apply(p);
+      return b;
+    });
+    pop.replaceChildren(handle, row(num), row(...presets));
+  }
+}
+
+document.querySelectorAll<HTMLElement>("[data-pop]").forEach((b) =>
+  b.addEventListener("click", () => {
+    const open = pop.hidden || pop.dataset.kind !== b.dataset.pop;
+    pop.hidden = !open;
+    if (!open) return;
+    panel.hidden = true;
+    pop.dataset.kind = b.dataset.pop;
+    buildPop(b.dataset.pop!);
+  }));
+// Keep the editor selection when clicking popup buttons.
+pop.addEventListener("mousedown", (e) => { if ((e.target as HTMLElement).tagName !== "INPUT") e.preventDefault(); });
+
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
+  if (tb.classList.contains("float")) { unfloat(); return; }
+  if (!pop.hidden) { pop.hidden = true; editor.commands.focus(); return; }
   if (!confirmBox.hidden) { confirmBox.hidden = true; editor.commands.focus(); }
   else if (!panel.hidden) { panel.hidden = true; editor.commands.focus(); } else win.hide();
 });
