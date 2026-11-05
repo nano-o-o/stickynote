@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Local notes for Claude, not in the repo
+HANDOFF.md
+CLAUDE.md
