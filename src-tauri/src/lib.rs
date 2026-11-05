@@ -89,7 +89,8 @@ pub fn run() {
                         .and_then(|s| serde_json::from_str(&s).ok())
                         .unwrap_or_default();
                     let bounds = match (v["x"].as_i64(), v["y"].as_i64(), v["w"].as_u64(), v["h"].as_u64()) {
-                        (Some(x), Some(y), Some(w), Some(h)) => Some((x as i32, y as i32, w as u32, h as u32)),
+                        // Windows reports -32000 for minimized windows; older builds saved that.
+                        (Some(x), Some(y), Some(w), Some(h)) if x > -30000 => Some((x as i32, y as i32, w as u32, h as u32)),
                         _ => None,
                     };
                     open_note(h, &id, bounds);

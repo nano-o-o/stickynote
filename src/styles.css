@@ -4,3 +4,17 @@ html, body { margin: 0; height: 100%; background: transparent; overflow: hidden;
 #editor { flex: 1; overflow: auto; padding: 6px 10px; }
 .ProseMirror { outline: none; min-height: 100%; }
 .ProseMirror p { margin: 0; }
+.note { position: relative; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 2px; align-items: center; padding: 2px 6px; visibility: hidden; }
+.note:hover .toolbar, .note:focus-within .toolbar { visibility: visible; }
+.toolbar button { min-width: 22px; height: 22px; border: 0; border-radius: 4px; background: transparent; cursor: pointer; font: inherit; padding: 0 4px; }
+.toolbar button:hover, .toolbar button.on { background: rgba(0, 0, 0, 0.15); }
+.toolbar .font-btn { max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#size { width: 36px; height: 20px; border: 1px solid rgba(0,0,0,.2); border-radius: 4px; background: rgba(255,255,255,.5); font: inherit; text-align: center; -moz-appearance: textfield; }
+#size::-webkit-inner-spin-button { display: none; }
+#fonts { position: absolute; top: 50px; left: 6px; right: 6px; bottom: 6px; z-index: 10; display: flex; flex-direction: column; background: #fff; border: 1px solid rgba(0,0,0,.25); border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+#fonts[hidden] { display: none; }
+#font-search { margin: 4px; padding: 3px 6px; font: inherit; }
+#font-list { flex: 1; overflow: auto; }
+#font-list div { padding: 3px 8px; cursor: pointer; font-size: 16px; }
+#font-list div:hover { background: #e8f0fe; }

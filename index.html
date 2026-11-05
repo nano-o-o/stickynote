@@ -10,6 +10,20 @@
   <body>
     <div class="note">
       <div class="bar" data-tauri-drag-region></div>
+      <div class="toolbar">
+        <button data-cmd="bold"><b>B</b></button>
+        <button data-cmd="italic"><i>I</i></button>
+        <button data-cmd="underline"><u>U</u></button>
+        <button data-cmd="strike"><s>S</s></button>
+        <button id="font-btn" class="font-btn"></button>
+        <button id="size-dec">−</button>
+        <input id="size" type="number" min="1" max="400" />
+        <button id="size-inc">+</button>
+      </div>
+      <div id="fonts" hidden>
+        <input id="font-search" placeholder="Search fonts" />
+        <div id="font-list"></div>
+      </div>
       <div id="editor"></div>
     </div>
   </body>
