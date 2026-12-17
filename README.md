@@ -16,7 +16,7 @@ Built with Tauri 2 (Rust, WebView2), TypeScript, Vite and TipTap.
 - Notes stay on the desktop when you click Show Desktop or the desktop itself
 - Tray menu: new note, show all, show a single note (by title), settings, quit
 - Settings window: live preview, defaults for new notes, start with Windows (off by default), reset to factory defaults, back up notes to `Documents\stickynote-backup`
-- Notes are saved automatically as JSON files in `%APPDATA%\com.wasin.stickynotes\notes`. No cloud or sync.
+- Notes are saved automatically as JSON files in the app's data folder under `%APPDATA%`. No cloud or sync.
 
 ## Shortcuts
 - `Esc` or the X button: hide the note (bring it back with Show all or Show note in the tray)
@@ -30,7 +30,7 @@ Download the setup exe from the [Releases](https://github.com/nano-o-o/stickynot
 Upgrading from 0.1.x (named "Sticky Notes"): uninstall the old version first, because the program is now called `stickynote`. Your notes and settings are kept.
 
 ## Backup
-Settings has a Back up notes button. It copies your notes and settings to `Documents\stickynote-backup` (overwriting the previous backup). To restore, close the app and copy the files back into `%APPDATA%\com.wasin.stickynotes`.
+Settings has a Back up notes button. It copies your notes and settings to `Documents\stickynote-backup` (overwriting the previous backup). To restore, close the app and copy the files back into the app's data folder under `%APPDATA%`.
 
 ## Development
 Requires Node, Rust (rustup) and the Visual Studio C++ Build Tools.

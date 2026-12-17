@@ -2,8 +2,8 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "stickynote",
   "mainBinaryName": "stickynote",
-  "version": "0.2.0",
-  "identifier": "com.wasin.stickynotes",
+  "version": "0.2.1",
+  "identifier": "com.stickynote.app",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
