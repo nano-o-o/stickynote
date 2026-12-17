@@ -1,8 +1,20 @@
 import { invoke } from "@tauri-apps/api/core";
-import { FACTORY, Settings, designForm, parseJson } from "./design";
+import { FACTORY, Settings, applyDesign, designForm, parseJson } from "./design";
 
 const s: Settings = { ...FACTORY, ...parseJson(await invoke<string | null>("load_settings")) };
-const save = () => invoke("save_settings", { json: JSON.stringify(s) });
+// Live sample note so the defaults can be judged without creating a note.
+const prev = document.createElement("div");
+prev.className = "pv";
+prev.innerHTML = '<h3>Preview:</h3><div class="note"><div class="bar"><span class="sp"></span><span id="title">Title</span><span class="sp"></span></div><div class="ProseMirror" style="padding:6px 10px"><p>The quick brown fox jumps over the lazy dog.</p><p>A second paragraph.</p></div></div>';
+// Shown at the real window size, shrunk to fit the preview area.
+function paint() {
+  const n = prev.lastElementChild as HTMLElement;
+  applyDesign(n, s);
+  n.style.width = s.w + "px";
+  n.style.height = s.h + "px";
+  (n.style as any).zoom = String(Math.min(1, 170 / s.h, (innerWidth - 40) / s.w));
+}
+const save = () => { paint(); return invoke("save_settings", { json: JSON.stringify(s) }); };
 
 let fonts: string[] = [];
 try {
@@ -37,7 +49,14 @@ function render() {
   const reset = el("button", { textContent: "Reset to factory defaults" });
   reset.onclick = () => { Object.assign(s, FACTORY); save(); render(); };
 
+  const status = el("div", { className: "lab" });
+  const backup = el("button", { textContent: "Back up notes" });
+  backup.onclick = async () => {
+    try { status.textContent = await invoke<string>("backup_notes"); } catch (e) { status.textContent = "Backup failed: " + e; }
+  };
+
   document.body.replaceChildren(
+    prev,
     el("h3", {}, "Defaults for new notes"),
     ...designForm(s, save),
     el("div", { className: "lab" }, "Font"), el("div", { className: "row" }, font, dl),
@@ -49,6 +68,9 @@ function render() {
     el("h3", {}, "General"),
     el("label", {}, auto, " Start with Windows"),
     el("div", { className: "lab" }, ""), reset,
+    el("div", { className: "lab" }, ""), backup, status,
   );
 }
 render();
+paint();
+window.addEventListener("resize", paint);

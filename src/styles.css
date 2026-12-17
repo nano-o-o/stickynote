@@ -38,6 +38,34 @@ html, body { margin: 0; height: 100%; background: transparent; overflow: hidden;
 .bar button:hover:not(:disabled), .bar button.on { background: rgba(0, 0, 0, 0.18); }
 .bar button:disabled { opacity: 0.35; cursor: default; }
 .toolbar > * { flex-shrink: 0; }
+.no-title #title { display: none; }
+.note { color: var(--tc, #222); }
+#pop { gap: 8px; }
+#pop .sec { margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: #555; }
+#pop .drag + .sec { margin-top: 0; padding-top: 0; border-top: 0; }
+#pop .field { display: flex; align-items: center; gap: 8px; }
+#pop .field .lab { flex: 0 0 78px; }
+#pop .field .row { flex: 1; }
+#pop .field button:not(.sw) { padding: 1px 6px; }
+/* The title ignores the buttons while the note is idle (far left, center or far right of the bar)
+   and slides into the free space between the button groups on hover or focus. */
+.note { --lw: 54px; --rw: 126px; --ti: 14px; }
+.bar #title { position: absolute; top: 50%; max-width: calc(100% - 2 * var(--ti)); text-overflow: ellipsis; transition: left .2s ease, right .2s ease, max-width .2s ease; transform: translateY(-50%); }
+.note[data-title="left"] .bar #title { left: var(--ti); }
+.note[data-title="right"] .bar #title { right: var(--ti); }
+.note[data-title="center"] .bar #title { left: 50%; transform: translate(-50%, -50%); }
+.note:hover .bar #title, .note:focus-within .bar #title { max-width: calc(100% - var(--lw) - var(--rw)); }
+.note[data-title="left"]:is(:hover, :focus-within) .bar #title { left: var(--lw); }
+.note[data-title="right"]:is(:hover, :focus-within) .bar #title { right: var(--rw); }
+.note[data-title="center"]:is(:hover, :focus-within) .bar #title { left: calc(50% + (var(--lw) - var(--rw)) / 2); }
+.bar button { position: relative; z-index: 1; }
+.note.locked .toolbar, .note.locked #pop { display: none; }
+.note.locked:is(:hover, :focus-within) #editor { margin-top: 0; }
+.note[data-title="left"] .sp:first-of-type, .note[data-title="right"] .sp:last-of-type { flex: 0; }
+.note:not([data-censor="blur"]) span[data-censor]:not(.shown) { background: #333; border-radius: 2px; cursor: pointer; }
+.note:not([data-censor="blur"]) span[data-censor]:not(.shown), .note:not([data-censor="blur"]) span[data-censor]:not(.shown) * { color: transparent !important; text-decoration-color: transparent; }
+.note:not([data-censor="blur"]) span[data-censor]:not(.shown) * { background: transparent !important; }
+.note[data-censor="blur"] span[data-censor]:not(.shown) { filter: blur(5px); cursor: pointer; }
 .sp { flex: 1; align-self: stretch; }
 #title { flex: 0 1 auto; field-sizing: content; min-width: 30px; max-width: 100%; box-sizing: border-box; border: 0; background: transparent; text-align: center; font: 12px "Segoe UI", sans-serif; color: #222; outline: none; padding: 2px; }
 #title::placeholder { color: transparent; }
@@ -58,8 +86,8 @@ html, body { margin: 0; height: 100%; background: transparent; overflow: hidden;
 /* Toolbar floats over the text on hover and only takes layout space while editing. */
 .note { --tb: 32px; }
 .toolbar { position: absolute; top: 24px; left: 0; right: 0; height: var(--tb); box-sizing: border-box; z-index: 5; background: inherit; }
-#editor { transition: margin-top 0.1s; }
-.note:focus-within #editor { margin-top: var(--tb); }
+#editor { transition: margin-top 0.2s ease; }
+.note:is(:hover, :focus-within) #editor { margin-top: var(--tb); }
 #fonts { top: calc(24px + var(--tb) + 2px); }
 #pop { position: absolute; top: calc(24px + var(--tb) + 2px); left: 6px; z-index: 10; display: flex; flex-direction: column; gap: 6px; padding: 6px; background: #fff; border: 1px solid rgba(0,0,0,.25); border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,.25); font-size: 12px; }
 #pop[hidden] { display: none; }
@@ -119,3 +147,5 @@ body:has(.note.shadow) { padding: 4px 8px 10px; }
 #pop { max-height: calc(100% - 4px); box-sizing: border-box; overflow-y: auto; }
 #pop .drag { position: sticky; top: 0; z-index: 1; background: var(--paper-hi); }
 .bar button svg, .toolbar button svg { display: block; margin: auto; pointer-events: none; }
+#font-list div.sep { font-size: 11px; color: #777; cursor: default; border-top: 1px solid var(--line); background: none !important; }
+#pop .field input[type=range] { width: 90px; }

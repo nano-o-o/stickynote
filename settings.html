@@ -3,8 +3,26 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Sticky Notes settings</title>
+    <title>stickynote settings</title>
     <style>
+      /* The preview is styled here instead of sharing styles.css, whose page-wide rules break this window. */
+      .pv { position: sticky; top: 0; z-index: 5; padding: 4px 16px 8px; margin: -12px -16px 0; background: #fafafa; }
+      .pv .note { margin: 0; box-sizing: border-box; overflow: hidden; display: flex; flex-direction: column; border-radius: var(--r, 8px); border: var(--bw, 0px) solid color-mix(in srgb, var(--paper) 65%, black); background-color: color-mix(in srgb, var(--paper) var(--op, 100%), transparent); font-family: var(--font), "Segoe UI", sans-serif; font-size: var(--size); line-height: var(--lh); }
+      .pv .note.shadow { box-shadow: 0 2px 6px rgba(0, 0, 0, .4); }
+      .pv .note[data-pattern="lined"] { background-image: repeating-linear-gradient(to bottom, transparent 0 21px, rgba(0,0,0,.15) 21px 22px); }
+      .pv .note[data-pattern="grid"] { background-image: linear-gradient(rgba(0,0,0,.12) 1px, transparent 1px), linear-gradient(90deg, rgba(0,0,0,.12) 1px, transparent 1px); background-size: 16px 16px; }
+      .pv .note[data-pattern="dots"] { background-image: radial-gradient(rgba(0,0,0,.3) 1px, transparent 1.5px); background-size: 16px 16px; }
+      .pv .bar { flex: 0 0 24px; display: flex; align-items: center; background: var(--bar, rgba(0, 0, 0, .06)); }
+      .pv .note { color: var(--tc, #222); }
+      .pv h3 { margin: 0 0 4px; }
+      .pv .sp { flex: 1; }
+      .pv #title { font: 12px "Segoe UI", sans-serif; }
+      .pv .no-title #title { display: none; }
+      .pv .note[data-title="left"] .sp:first-of-type, .pv .note[data-title="right"] .sp:last-of-type { flex: 0; }
+      .pv p { margin: 0 0 var(--ps, 0px); }
+      .sec { margin: 18px 0 4px; padding-top: 10px; border-top: 1px solid #ddd; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: #555; }
+      .field { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+      .field .lab { flex: 0 0 84px; margin: 0; }
       body { margin: 0; padding: 12px 16px; font: 13px "Segoe UI", sans-serif; color: #222; background: #fafafa; }
       h3 { margin: 14px 0 4px; font-size: 13px; }
       h3:first-child { margin-top: 0; }

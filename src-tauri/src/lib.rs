@@ -1,9 +1,83 @@
 use std::{fs, path::PathBuf};
 use tauri::{
-    menu::{Menu, MenuItem},
+    menu::{IsMenuItem, Menu, MenuItem, Submenu},
     tray::TrayIconBuilder,
-    AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
+use std::sync::Mutex;
+
+// What the tray's "Show note" submenu currently lists, so it is only rebuilt when it changes.
+static TRAY_NOTES: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+fn note_titles(app: &AppHandle) -> Vec<(String, String)> {
+    let mut v = Vec::new();
+    if let Ok(rd) = fs::read_dir(notes_dir(app)) {
+        for f in rd.flatten() {
+            let p = f.path();
+            if p.extension().and_then(|e| e.to_str()) != Some("json") {
+                continue;
+            }
+            let id = p.file_stem().unwrap().to_string_lossy().to_string();
+            let title = fs::read_to_string(&p)
+                .ok()
+                .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+                .and_then(|j| j["title"].as_str().map(|t| t.trim().to_string()))
+                .filter(|t| !t.is_empty())
+                .unwrap_or_else(|| "Untitled".into());
+            v.push((id, title));
+        }
+    }
+    v.sort(); // ids are creation timestamps, so this is oldest first
+    v
+}
+
+fn build_menu(app: &AppHandle, notes: &[(String, String)]) -> tauri::Result<Menu<tauri::Wry>> {
+    let items = notes
+        .iter()
+        .enumerate()
+        .map(|(i, (id, t))| MenuItem::with_id(app, format!("note:{id}"), format!("{}. {}", i + 1, t.replace('&', "&&")), true, None::<&str>))
+        .collect::<tauri::Result<Vec<_>>>()?;
+    let refs: Vec<&dyn IsMenuItem<tauri::Wry>> = items.iter().map(|i| i as &dyn IsMenuItem<tauri::Wry>).collect();
+    let sub = Submenu::with_items(app, "Show note", !items.is_empty(), &refs)?;
+    Menu::with_items(
+        app,
+        &[
+            &MenuItem::with_id(app, "new", "New note", true, None::<&str>)?,
+            &MenuItem::with_id(app, "show", "Show all", true, None::<&str>)?,
+            &sub,
+            &MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?,
+            &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
+        ],
+    )
+}
+
+fn refresh_tray(app: &AppHandle) {
+    let notes = note_titles(app);
+    let mut last = TRAY_NOTES.lock().unwrap();
+    if *last == notes {
+        return;
+    }
+    if let Some(t) = app.tray_by_id("main") {
+        if let Ok(m) = build_menu(app, &notes) {
+            let _ = t.set_menu(Some(m));
+            *last = notes;
+        }
+    }
+}
+
+fn show_all(app: &AppHandle) {
+    for (_, w) in app.webview_windows() {
+        lift(&w);
+    }
+}
+
+// Show a note and lift it above programs once; it sinks back to the desktop on blur.
+fn lift(w: &WebviewWindow) {
+    let _ = w.show();
+    let _ = w.unminimize();
+    let _ = w.set_always_on_top(true);
+    let _ = w.set_always_on_top(false);
+}
 
 fn new_id() -> String {
     std::time::SystemTime::now()
@@ -23,6 +97,27 @@ fn settings_path(app: &AppHandle) -> PathBuf {
 
 fn settings(app: &AppHandle) -> serde_json::Value {
     fs::read_to_string(settings_path(app)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+
+// Copies every note and the settings into Documents\stickynote-backup (overwriting the previous backup).
+#[tauri::command]
+fn backup_notes(app: AppHandle) -> Result<String, String> {
+    let dest = app.path().document_dir().map_err(|e| e.to_string())?.join("stickynote-backup");
+    let notes = dest.join("notes");
+    fs::create_dir_all(&notes).map_err(|e| e.to_string())?;
+    let mut n = 0;
+    if let Ok(rd) = fs::read_dir(notes_dir(&app)) {
+        for f in rd.flatten() {
+            if f.path().extension().and_then(|e| e.to_str()) == Some("json") {
+                fs::copy(f.path(), notes.join(f.file_name())).map_err(|e| e.to_string())?;
+                n += 1;
+            }
+        }
+    }
+    if settings_path(&app).exists() {
+        fs::copy(settings_path(&app), dest.join("settings.json")).map_err(|e| e.to_string())?;
+    }
+    Ok(format!("{n} notes backed up to {}", dest.display()))
 }
 
 #[tauri::command]
@@ -58,17 +153,16 @@ fn apply_autostart(app: &AppHandle) {
 // Put a note directly above the desktop but below every program. HWND_BOTTOM would hide it
 // behind the desktop window itself.
 #[cfg(windows)]
-fn sink(app: &AppHandle, label: &str) {
+unsafe fn desktop_host() -> windows_sys::Win32::Foundation::HWND {
     use std::ptr::{null, null_mut};
     use windows_sys::Win32::{Foundation::*, UI::WindowsAndMessaging::*};
-    let Some(w) = app.get_webview_window(label) else { return };
-    let Ok(hwnd) = w.hwnd() else { return };
-    let hwnd = hwnd.0 as HWND;
     unsafe extern "system" fn find(h: HWND, out: LPARAM) -> i32 {
         let cls: Vec<u16> = "SHELLDLL_DefView\0".encode_utf16().collect();
-        if !FindWindowExW(h, null_mut(), cls.as_ptr(), null()).is_null() {
-            *(out as *mut HWND) = h;
-            return 0;
+        unsafe {
+            if !FindWindowExW(h, null_mut(), cls.as_ptr(), null()).is_null() {
+                *(out as *mut HWND) = h;
+                return 0;
+            }
         }
         1
     }
@@ -79,6 +173,58 @@ fn sink(app: &AppHandle, label: &str) {
             let cls: Vec<u16> = "Progman\0".encode_utf16().collect();
             host = FindWindowW(cls.as_ptr(), null());
         }
+        host
+    }
+}
+
+// Notes should survive Show Desktop (which minimizes them) and clicks on the desktop (which can
+// raise the desktop above them). Windows has no event for either, so poll.
+#[cfg(windows)]
+fn watchdog(app: AppHandle) {
+    use windows_sys::Win32::{Foundation::*, UI::WindowsAndMessaging::*};
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        for (label, w) in app.webview_windows() {
+            if !label.starts_with("note-") {
+                continue;
+            }
+            let Ok(h) = w.hwnd() else { continue };
+            let hwnd = h.0 as HWND;
+            unsafe {
+                if IsWindowVisible(hwnd) == 0 {
+                    continue; // hidden with Esc on purpose
+                }
+                let minimized = IsIconic(hwnd) != 0;
+                if minimized {
+                    ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                }
+                let host = desktop_host();
+                let mut above = GetWindow(hwnd, GW_HWNDPREV);
+                let mut buried = false;
+                while !above.is_null() && !host.is_null() {
+                    if above == host {
+                        buried = true;
+                        break;
+                    }
+                    above = GetWindow(above, GW_HWNDPREV);
+                }
+                if minimized || buried {
+                    sink(&app, &label);
+                }
+            }
+        }
+    });
+}
+
+#[cfg(windows)]
+fn sink(app: &AppHandle, label: &str) {
+    // (pointer helpers live in desktop_host)
+    use windows_sys::Win32::{Foundation::*, UI::WindowsAndMessaging::*};
+    let Some(w) = app.get_webview_window(label) else { return };
+    let Ok(hwnd) = w.hwnd() else { return };
+    let hwnd = hwnd.0 as HWND;
+    unsafe {
+        let host = desktop_host();
         if host.is_null() {
             return;
         }
@@ -95,6 +241,8 @@ fn sink(app: &AppHandle, label: &str) {
 }
 #[cfg(not(windows))]
 fn sink(_: &AppHandle, _: &str) {}
+#[cfg(not(windows))]
+fn watchdog(_: AppHandle) {}
 
 #[tauri::command]
 fn sink_note(app: AppHandle, id: String) {
@@ -128,6 +276,7 @@ async fn delete_note(app: AppHandle, id: String) -> Result<(), String> {
     if let Some(w) = app.get_webview_window(&format!("note-{id}")) {
         let _ = w.destroy();
     }
+    refresh_tray(&app);
     Ok(())
 }
 
@@ -147,15 +296,18 @@ fn save_note(app: AppHandle, id: String, json: String) -> Result<(), String> {
     // Write then rename so a crash mid-write can't leave a half-written note.
     let tmp = p.with_extension("tmp");
     fs::write(&tmp, json).map_err(|e| e.to_string())?;
-    fs::rename(tmp, p).map_err(|e| e.to_string())
+    fs::rename(tmp, p).map_err(|e| e.to_string())?;
+    refresh_tray(&app);
+    Ok(())
 }
 
 // `bounds` restores a saved note; `pos` places a new note (default size from settings).
 fn open_note(app: &AppHandle, id: &str, bounds: Option<(i32, i32, u32, u32)>, pos: Option<(i32, i32)>) {
     let s = settings(app);
     let mut b = WebviewWindowBuilder::new(app, format!("note-{id}"), WebviewUrl::App(format!("index.html?id={id}").into()))
-        .title("Sticky note")
+        .title("stickynote")
         .decorations(false)
+        .disable_drag_drop_handler() // else WebView2 can't drag text inside the editor
         .skip_taskbar(true)
         .transparent(true)
         .shadow(false) // Windows 11 otherwise adds its own shadow and rounds the corners
@@ -176,6 +328,15 @@ fn open_note(app: &AppHandle, id: &str, bounds: Option<(i32, i32, u32, u32)>, po
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _, e| {
+                    if e.state() == tauri_plugin_global_shortcut::ShortcutState::Pressed {
+                        show_all(app);
+                    }
+                })
+                .build(),
+        )
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         // Notes are never destroyed by Alt+F4; they hide, and the tray's Show all brings them back.
         .on_window_event(|w, e| {
@@ -187,7 +348,7 @@ pub fn run() {
                 let _ = w.hide();
             }
         })
-        .invoke_handler(tauri::generate_handler![load_note, save_note, create_note, delete_note, sink_note, load_settings, save_settings])
+        .invoke_handler(tauri::generate_handler![load_note, save_note, create_note, delete_note, sink_note, load_settings, save_settings, backup_notes])
         .setup(|app| {
             let h = app.handle();
             let mut opened = 0;
@@ -226,28 +387,19 @@ pub fn run() {
                 new_note(h);
             }
 
-            let menu = Menu::with_items(
-                app,
-                &[
-                    &MenuItem::with_id(app, "new", "New note", true, None::<&str>)?,
-                    &MenuItem::with_id(app, "show", "Show all", true, None::<&str>)?,
-                    &MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?,
-                    &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
-                ],
-            )?;
-            TrayIconBuilder::new()
+            let notes = note_titles(h);
+            let menu = build_menu(h, &notes)?;
+            *TRAY_NOTES.lock().unwrap() = notes;
+            TrayIconBuilder::with_id("main")
                 .icon(app.default_window_icon().unwrap().clone())
-                .tooltip("Sticky Notes")
+                .tooltip("stickynote")
                 .menu(&menu)
                 .on_menu_event(|app, e| match e.id.as_ref() {
                     "new" => new_note(app),
-                    "show" => {
-                        for (_, w) in app.webview_windows() {
-                            let _ = w.show();
-                            let _ = w.unminimize();
-                            // Lift notes above programs once; they sink back to the desktop on blur.
-                            let _ = w.set_always_on_top(true);
-                            let _ = w.set_always_on_top(false);
+                    "show" => show_all(app),
+                    id if id.starts_with("note:") => {
+                        if let Some(w) = app.get_webview_window(&format!("note-{}", &id[5..])) {
+                            lift(&w);
                         }
                     }
                     "settings" => match app.get_webview_window("settings") {
@@ -256,7 +408,7 @@ pub fn run() {
                         }
                         None => {
                             let _ = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
-                                .title("Sticky Notes settings")
+                                .title("stickynote settings")
                                 .inner_size(400.0, 640.0)
                                 .build();
                         }
@@ -267,6 +419,11 @@ pub fn run() {
                 .build(app)?;
 
             apply_autostart(h);
+            watchdog(h.clone());
+            {
+                use tauri_plugin_global_shortcut::GlobalShortcutExt;
+                let _ = h.global_shortcut().register("ctrl+alt+s"); // Show all; ignored if another app owns it
+            }
             Ok(())
         })
         .run(tauri::generate_context!())
