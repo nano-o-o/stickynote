@@ -27,6 +27,11 @@ Built with Tauri 2 (Rust, WebView2), TypeScript, Vite and TipTap.
 ## Install
 Download the setup exe from the [Releases](https://github.com/nano-o-o/stickynote/releases) page and run it. It installs per user, no admin rights needed. The installer is unsigned, so SmartScreen may warn: choose More info, then Run anyway.
 
+Upgrading from 0.1.x (named "Sticky Notes"): uninstall the old version first, because the program is now called `stickynote`. Your notes and settings are kept.
+
+## Backup
+Settings has a Back up notes button. It copies your notes and settings to `Documents\stickynote-backup` (overwriting the previous backup). To restore, close the app and copy the files back into `%APPDATA%\com.wasin.stickynotes`.
+
 ## Development
 Requires Node, Rust (rustup) and the Visual Studio C++ Build Tools.
 
